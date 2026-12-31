@@ -55,7 +55,20 @@ class H264Encoder(
         }
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         codec.start()
-        Log.i(TAG, "Using H.264 encoder: " + codec.name + " (" + width + "x" + height + " @ " + fps + "fps)")
+        val selectedInfo = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+            .firstOrNull { it.name == codec.name }
+        val acceleration = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            when {
+                selectedInfo?.isHardwareAccelerated == true -> "hardware accelerated"
+                selectedInfo?.isSoftwareOnly == true -> "software"
+                else -> "acceleration unknown"
+            }
+        } else {
+            "acceleration classification unavailable before Android 10"
+        }
+        Log.i(TAG, "Using H.264 encoder: " + codec.name + " (" + acceleration +
+            ", " + width + "x" + height + " @ " + fps + "fps, " +
+            (width * height * 4) + " bit/s target)")
         onFormat(width, height, fps)
     }
 
