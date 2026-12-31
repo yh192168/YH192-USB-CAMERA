@@ -45,7 +45,9 @@ def decode_jpeg(packet: FramePacket):
         import cv2
         import numpy as np
     except ImportError as exc:  # pragma: no cover - depends on local environment
-        raise RuntimeError("OpenCV and NumPy are required. Install receiver/requirements.txt") from exc
+        raise RuntimeError(
+            "OpenCV and NumPy are required. Install receiver/requirements.txt"
+        ) from exc
 
     encoded = np.frombuffer(packet.payload, dtype=np.uint8)
     frame = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
@@ -74,6 +76,12 @@ def connect(host: str, port: int, timeout: float) -> tuple[socket.socket, Binary
 
 
 def iter_decoded_frames(stream: BinaryIO, config: StreamConfig) -> Iterator:
+    """Read protocol packets and yield display-ready BGR frames.
+
+    EOF is treated as a normal disconnect so the decoder can emit any delayed
+    frames. The decoder is closed without yielding during early generator close
+    (for example, when the user presses Esc).
+    """
     if config.codec == "jpeg":
         while True:
             yield decode_jpeg(read_frame(stream, version=config.version))
@@ -86,9 +94,11 @@ def iter_decoded_frames(stream: BinaryIO, config: StreamConfig) -> Iterator:
             last_rotation = packet.rotation
             for frame in decoder.feed(packet.payload):
                 yield apply_rotation(frame, last_rotation)
-    finally:
+    except EOFError:
         for frame in decoder.flush():
             yield apply_rotation(frame, last_rotation)
+    finally:
+        decoder.close()
 
 
 def run_preview(frames: Iterator, show_window: bool) -> None:
@@ -96,17 +106,19 @@ def run_preview(frames: Iterator, show_window: bool) -> None:
 
     count = 0
     started = time.monotonic()
-    for frame in frames:
-        count += 1
+    try:
+        for frame in frames:
+            count += 1
+            if show_window:
+                cv2.imshow("YH192 USB Camera - Esc to quit", frame)
+                if cv2.waitKey(1) & 0xFF == 27:
+                    break
+            if count % 120 == 0:
+                elapsed = max(time.monotonic() - started, 0.001)
+                print(f"Receiving: {count / elapsed:.1f} fps", end="\r", flush=True)
+    finally:
         if show_window:
-            cv2.imshow("YH192 USB Camera - Esc to quit", frame)
-            if cv2.waitKey(1) & 0xFF == 27:
-                break
-        if count % 120 == 0:
-            elapsed = max(time.monotonic() - started, 0.001)
-            print(f"Receiving: {count / elapsed:.1f} fps", end="\r", flush=True)
-    if show_window:
-        cv2.destroyAllWindows()
+            cv2.destroyAllWindows()
 
 
 def run_virtual_camera(frames: Iterator, args: argparse.Namespace, config: StreamConfig, show_window: bool) -> None:
@@ -128,29 +140,31 @@ def run_virtual_camera(frames: Iterator, args: argparse.Namespace, config: Strea
     height, width = first.shape[:2]
     output_fps = args.fps if args.fps is not None else (config.fps or 30.0)
     device_kwargs = {"device": args.device} if args.device else {}
-    with pyvirtualcam.Camera(
-        width=width,
-        height=height,
-        fps=output_fps,
-        fmt=pyvirtualcam.PixelFormat.RGB,
-        backend=args.backend,
-        **device_kwargs,
-    ) as camera:
-        print(f"Virtual camera active: {camera.device} ({width}x{height} @ {output_fps:g} fps)")
-        for index, frame in enumerate(chain((first,), iterator)):
-            if frame.shape[:2] != (height, width):
-                frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
-            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            camera.send(rgb)
-            camera.sleep_until_next_frame()
-            if show_window:
-                cv2.imshow("YH192 USB Camera - Esc to quit", frame)
-                if cv2.waitKey(1) & 0xFF == 27:
-                    break
-            if (index + 1) % 120 == 0:
-                print(f"Virtual camera frames: {index + 1}", end="\r", flush=True)
-    if show_window:
-        cv2.destroyAllWindows()
+    try:
+        with pyvirtualcam.Camera(
+            width=width,
+            height=height,
+            fps=output_fps,
+            fmt=pyvirtualcam.PixelFormat.RGB,
+            backend=args.backend,
+            **device_kwargs,
+        ) as camera:
+            print(f"Virtual camera active: {camera.device} ({width}x{height} @ {output_fps:g} fps)")
+            for index, frame in enumerate(chain((first,), iterator)):
+                if frame.shape[:2] != (height, width):
+                    frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
+                rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                camera.send(rgb)
+                camera.sleep_until_next_frame()
+                if show_window:
+                    cv2.imshow("YH192 USB Camera - Esc to quit", frame)
+                    if cv2.waitKey(1) & 0xFF == 27:
+                        break
+                if (index + 1) % 120 == 0:
+                    print(f"Virtual camera frames: {index + 1}", end="\r", flush=True)
+    finally:
+        if show_window:
+            cv2.destroyAllWindows()
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -169,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     sock = None
     stream = None
+    frames = None
     try:
         sock, stream, config = connect(args.host, args.port, args.connect_timeout)
         frames = iter_decoded_frames(stream, config)
@@ -184,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     finally:
+        if frames is not None and hasattr(frames, "close"):
+            frames.close()
         if sock is not None:
             if stream is not None:
                 stream.close()
