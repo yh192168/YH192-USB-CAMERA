@@ -5,8 +5,8 @@
 - [x] Python protocol tests pass in GitHub Actions (16 tests).
 - [x] Python syntax compilation passes (python -m compileall -q receiver protocol tests).
 - [x] GitHub Actions Python test workflow passes.
-- [x] GitHub Actions Android debug APK build succeeds; artifact ID 18307818769.
-- [ ] Rebuild Android APK from the latest documentation/launcher-only commit (Android source is unchanged from the successful build).
+- [x] GitHub Actions Android debug APK build succeeds; latest verified artifact ID 18308333097.
+- [ ] Verify the latest PowerShell launcher on Windows 11.
 
 ## Android build and AQUOS sense10
 
