@@ -1,5 +1,20 @@
 # Development log
 
+## 2026-12-31 — Milestone 0.3: automatic receiver reconnection
+
+### Implemented
+
+- Added automatic Windows receiver reconnection after phone disconnect, ADB interruption, or a restarted Android stream.
+- Added configurable retry delay (default 2 seconds) and a `--no-reconnect` switch for one-shot operation.
+- Preserved Esc as an explicit user exit in preview and combined virtual-camera modes, so reconnect logic does not trap the user in a retry loop.
+- Removed duplicate Python test definitions that had silently overwritten earlier tests, then added CLI tests for reconnect defaults and options.
+
+### Validation
+
+- Pending GitHub Actions on this commit.
+- Hardware reconnect behavior still requires Windows 11 + AQUOS sense10 testing.
+
+
 ## 2026-12-31 — Milestone 0.2: H.264 transport, receiver, and Android build
 
 ### Implemented
