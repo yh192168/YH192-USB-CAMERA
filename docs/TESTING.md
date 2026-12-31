@@ -13,7 +13,7 @@
 - [ ] Install the debug APK on AQUOS sense10 and launch successfully.
 - [ ] Camera permission is requested and preview works.
 - [ ] Switch rear/front camera repeatedly while the Windows TCP client remains connected.
-- [ ] Android logs report the selected AVC encoder and whether it is hardware accelerated.
+- [x] Android source logs the selected AVC encoder and hardware/software classification on Android 10+; actual AQUOS sense10 classification remains pending device-log verification.
 - [ ] Confirm actual encoded dimensions and stable 30fps behavior.
 - [ ] Verify H.264 codec configuration contains SPS/PPS and the output contains valid Annex-B access units.
 - [ ] Verify MediaCodec and TCP socket stop/restart cleanly after camera switch, app pause, and app restart.
