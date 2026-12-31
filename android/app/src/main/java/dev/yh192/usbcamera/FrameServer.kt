@@ -58,13 +58,12 @@ class FrameServer(private val onStatus: (String) -> Unit) {
     fun publish(payload: ByteArray, ptsUs: Long, rotation: Int, flags: Int) {
         if (payload.isEmpty()) return
         val packet = EncodedPacket(payload, ptsUs, rotation, flags)
-        // Keep SPS/PPS even when streaming has not started yet. The encoder
-        // usually emits codec configuration only once, before the first client.
         if (flags and FLAG_CODEC_CONFIG != 0) {
             val previous = codecConfig
             codecConfig = if (previous == null) packet else EncodedPacket(
                 previous.payload + payload, ptsUs, rotation, flags
             )
+            // If a client is already connected, forward updated SPS/PPS now.
             if (running && !latestFrames.offer(packet)) {
                 latestFrames.clear()
                 waitingForSyncFrame = true
@@ -80,8 +79,7 @@ class FrameServer(private val onStatus: (String) -> Unit) {
             return
         }
         if (!latestFrames.offer(packet)) {
-            // Never drop an arbitrary P-frame and continue feeding a broken GOP.
-            // Drop until the next IDR/key frame, then resume with a clean reference.
+            // Never forward a broken prediction chain after dropping a P-frame.
             latestFrames.clear()
             waitingForSyncFrame = true
             if (flags and FLAG_KEY_FRAME != 0) {
@@ -109,9 +107,10 @@ class FrameServer(private val onStatus: (String) -> Unit) {
         if (!running) return
         running = false
         latestFrames.clear()
-        codecConfig = null
-        streamWidth = 0
-        streamHeight = 0
+        waitingForSyncFrame = true
+        // Keep the last encoder format and SPS/PPS. A quick stop/start can reuse
+        // the active encoder; clearing these fields would leave the listener
+        // waiting forever for a format callback that will not happen again.
         try { clientSocket?.close() } catch (_: IOException) {}
         try { serverSocket?.close() } catch (_: IOException) {}
         worker?.interrupt()
