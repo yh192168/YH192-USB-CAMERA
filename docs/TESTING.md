@@ -2,21 +2,21 @@
 
 ## Automated tests and CI
 
-- [x] Python protocol tests pass in GitHub Actions (16 tests).
+- [x] Python protocol/receiver tests pass in GitHub Actions: 21 passed (run [52915493272](https://github.com/yh192168/YH192-USB-CAMERA/actions/runs/52915493272)).
 - [x] Python syntax compilation passes (python -m compileall -q receiver protocol tests).
-- [x] GitHub Actions Python test workflow passes.
-- [x] GitHub Actions Android debug APK build succeeds; latest verified artifact ID 18308333097.
-- [ ] Verify the latest PowerShell launcher on Windows 11.
+- [x] Android Gradle debug APK build succeeds with H.264 session and camera-switch changes (run [52915349169](https://github.com/yh192168/YH192-USB-CAMERA/actions/runs/52915349169), artifact ID 18309705605).
+- [ ] Verify the PowerShell launcher on Windows 11.
 
 ## Android build and AQUOS sense10
 
 - [x] Android Gradle debug APK compiles in GitHub Actions with JDK 17 / SDK 36.
 - [ ] Install the debug APK on AQUOS sense10 and launch successfully.
 - [ ] Camera permission is requested and preview works.
-- [ ] Switching rear/front camera works.
-- [ ] Android logs report an AVC encoder, 1280x720 (or negotiated dimensions), and no repeated encoder errors.
-- [ ] H.264 codec configuration includes SPS/PPS; output contains valid Annex-B access units.
-- [ ] Start/stop releases the MediaCodec encoder and TCP port cleanly.
+- [ ] Switch rear/front camera repeatedly while the Windows TCP client remains connected.
+- [ ] Android logs report the selected AVC encoder and whether it is hardware accelerated.
+- [ ] Confirm actual encoded dimensions and stable 30fps behavior.
+- [ ] Verify H.264 codec configuration contains SPS/PPS and the output contains valid Annex-B access units.
+- [ ] Verify MediaCodec and TCP socket stop/restart cleanly after camera switch, app pause, and app restart.
 
 ## USB / ADB end-to-end
 
@@ -24,7 +24,7 @@
 - [ ] adb forward tcp:8765 tcp:8765 succeeds.
 - [ ] Python receiver accepts the v2 handshake and reads frames.
 - [ ] PyAV decodes SPS/PPS and IDR frames without errors.
-- [ ] Preview orientation is correct.
+- [ ] Preview orientation is correct for both rear and front cameras.
 - [ ] Disconnect/reconnect recovers at the next key frame without restarting the app.
 - [ ] Sustained 30 fps for at least 10 minutes without thermal throttling or unbounded latency.
 
