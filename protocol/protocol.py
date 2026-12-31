@@ -23,6 +23,7 @@ CODEC_H264 = 1
 FLAG_KEY_FRAME = 0x0001
 FLAG_CODEC_CONFIG = 0x0002
 FLAG_END_OF_STREAM = 0x0004
+_KNOWN_FLAGS = FLAG_KEY_FRAME | FLAG_CODEC_CONFIG | FLAG_END_OF_STREAM
 _ALLOWED_ROTATIONS = frozenset((0, 90, 180, 270))
 _HANDSHAKE_V1 = struct.Struct(">8sH")
 _HANDSHAKE_V2 = struct.Struct(">8sHBHHH")
@@ -122,10 +123,12 @@ def encode_frame(packet: FramePacket, version: int = VERSION_H264) -> bytes:
             raise ValueError("protocol v1 does not carry flags or timestamps")
         header = _FRAME_V1.pack(len(packet.payload), packet.rotation)
     elif version == VERSION_H264:
-        if packet.pts_us < 0:
-            raise ValueError("pts_us must not be negative")
+        if packet.pts_us < 0 or packet.pts_us > 0xFFFFFFFFFFFFFFFF:
+            raise ValueError("pts_us must fit in uint64")
         if packet.flags < 0 or packet.flags > 0xFFFF:
             raise ValueError("flags must fit in uint16")
+        if packet.flags & ~_KNOWN_FLAGS:
+            raise ValueError(f"unsupported flag bits: 0x{packet.flags & ~_KNOWN_FLAGS:04x}")
         header = _FRAME_V2.pack(len(packet.payload), packet.pts_us, packet.rotation, packet.flags)
     else:
         raise ValueError(f"unsupported protocol version: {version}")
@@ -146,4 +149,6 @@ def read_frame(stream: BinaryIO, version: int = VERSION_H264) -> FramePacket:
         raise ProtocolError(f"frame length {length} exceeds limit {MAX_FRAME_SIZE}")
     if rotation not in _ALLOWED_ROTATIONS:
         raise ProtocolError(f"unsupported rotation value: {rotation}")
+    if flags & ~_KNOWN_FLAGS:
+        raise ProtocolError(f"unsupported flag bits: 0x{flags & ~_KNOWN_FLAGS:04x}")
     return FramePacket(payload=read_exact(stream, length), rotation=rotation, pts_us=pts_us, flags=flags)
