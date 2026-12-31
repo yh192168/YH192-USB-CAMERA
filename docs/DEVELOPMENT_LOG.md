@@ -1,5 +1,19 @@
 # Development log
 
+## 2026-12-31 — Milestone 0.4: encoder diagnostics and decoder lifecycle tests
+
+### Implemented
+
+- Android now logs the selected MediaCodec encoder's hardware/software acceleration classification where Android exposes that information (API 29+), alongside stream dimensions, frame rate, and target bitrate.
+- Added H.264 decoder tests for delayed-frame flush behavior and rejection of data after flush.
+- Kept hardware-acceleration classification explicitly informational: the actual AQUOS sense10 encoder choice still needs device-log verification.
+
+### Validation
+
+- Python and Android GitHub Actions are triggered by these commits; results are pending.
+- No device performance numbers are claimed without physical measurements.
+
+
 ## 2026-12-31 — Milestone 0.3: H.264 reliability hardening
 
 ### Implemented
