@@ -23,6 +23,7 @@ class H264Decoder:
         self._closed = False
 
     def feed(self, data: bytes) -> Iterator:
+        """Feed a partial or complete Annex-B chunk and yield decoded BGR frames."""
         if self._closed:
             raise RuntimeError("decoder is already closed")
         if not data:
@@ -32,11 +33,18 @@ class H264Decoder:
                 yield frame.to_ndarray(format="bgr24")
 
     def flush(self) -> Iterator:
+        """Drain parser and decoder buffers at a clean end of stream."""
         if self._closed:
             return
-        for packet in self._codec.parse(b""):
-            for frame in self._codec.decode(packet):
+        try:
+            for packet in self._codec.parse(b""):
+                for frame in self._codec.decode(packet):
+                    yield frame.to_ndarray(format="bgr24")
+            for frame in self._codec.decode(None):
                 yield frame.to_ndarray(format="bgr24")
-        for frame in self._codec.decode(None):
-            yield frame.to_ndarray(format="bgr24")
+        finally:
+            self._closed = True
+
+    def close(self) -> None:
+        """Mark the decoder closed without yielding during generator teardown."""
         self._closed = True
