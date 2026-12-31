@@ -19,8 +19,9 @@
 ### Tests and build evidence
 
 - Python GitHub Actions: success, 16 tests passed (run [52914141519](https://github.com/yh192168/YH192-USB-CAMERA/actions/runs/52914141519)).
-- Android Gradle debug build: success on the H.264 implementation with stop/restart handling (run [52913942674](https://github.com/yh192168/YH192-USB-CAMERA/actions/runs/52913942674)).
-- Debug APK artifact: [yh192-usb-camera-debug-apk](https://github.com/yh192168/YH192-USB-CAMERA/actions/runs/52913942674); artifact ID 18307818769.
+- Android Gradle debug build: success on the H.264 implementation with stop/restart handling (run [52914141532](https://github.com/yh192168/YH192-USB-CAMERA/actions/runs/52914141532)).
+- Latest debug APK artifact: [yh192-usb-camera-debug-apk](https://github.com/yh192168/YH192-USB-CAMERA/actions/runs/52914141532); artifact ID 18308333097.
+- The APK was retrieved and its SHA-256 is fe411a3f794f97f0b8c6b5f3b7ef63442247c38ac975c4260abc1922f1015ead.
 - Python syntax compilation passed in local checks.
 - No real H.264 bitstream from the AQUOS sense10 has yet been captured and decoded. The H.264 decoder unit test uses a lightweight fake PyAV codec.
 - APK installation, camera permission/preview, ADB USB streaming, Unity Capture, OBS, and other Windows camera clients remain untested on physical hardware.
