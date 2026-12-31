@@ -4,14 +4,18 @@ import android.util.Log
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 
-/** CameraX analyzer that feeds frames into the hardware H.264 encoder. */
+/** CameraX analyzer that feeds frames into the platform H.264 encoder. */
 class FrameAnalyzer(
     private val onFormat: (width: Int, height: Int, fps: Int) -> Unit,
     private val onPacket: (payload: ByteArray, ptsUs: Long, rotation: Int, flags: Int) -> Unit,
     private val isStreaming: () -> Boolean,
+    private val onError: (message: String) -> Unit,
     private val fps: Int = 30
 ) : ImageAnalysis.Analyzer {
     @Volatile private var encoder: H264Encoder? = null
+    @Volatile private var encoderFailed = false
+    private var activeWidth = 0
+    private var activeHeight = 0
 
     @Synchronized
     override fun analyze(image: ImageProxy) {
@@ -21,8 +25,11 @@ class FrameAnalyzer(
                 encoder = null
                 activeWidth = 0
                 activeHeight = 0
+                encoderFailed = false
                 return
             }
+            if (encoderFailed) return
+
             var active = encoder
             if (active == null || image.width != activeWidth || image.height != activeHeight) {
                 active?.close()
@@ -34,13 +41,18 @@ class FrameAnalyzer(
             active.encode(image)
         } catch (error: Exception) {
             Log.e("YH192Camera", "H.264 frame processing failed", error)
+            encoder?.close()
+            encoder = null
+            activeWidth = 0
+            activeHeight = 0
+            if (!encoderFailed) {
+                encoderFailed = true
+                onError(error.message ?: error.javaClass.simpleName)
+            }
         } finally {
             image.close()
         }
     }
-
-    private var activeWidth = 0
-    private var activeHeight = 0
 
     @Synchronized
     fun close() {
@@ -48,5 +60,6 @@ class FrameAnalyzer(
         encoder = null
         activeWidth = 0
         activeHeight = 0
+        encoderFailed = false
     }
 }
