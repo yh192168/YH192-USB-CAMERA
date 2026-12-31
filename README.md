@@ -85,7 +85,7 @@ python receiver/receiver.py --mode virtual-camera --backend unitycapture
 python receiver/receiver.py --mode both --backend unitycapture
 ~~~
 
-Select the Unity Capture device in OBS. Press Esc to exit preview mode, or Ctrl+C to stop the virtual-camera receiver.
+Select the Unity Capture device in OBS. The receiver automatically retries the USB connection every 2 seconds if the phone disconnects or the Android stream is restarted. Press Esc to exit preview mode, or Ctrl+C to stop the receiver. To disable automatic retries, pass `--no-reconnect`; to change the retry interval, pass `--reconnect-delay 5`.
 
 ## Protocol and tests
 
