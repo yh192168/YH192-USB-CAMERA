@@ -101,27 +101,31 @@ def iter_decoded_frames(stream: BinaryIO, config: StreamConfig) -> Iterator:
         decoder.close()
 
 
-def run_preview(frames: Iterator, show_window: bool) -> None:
+def run_preview(frames: Iterator, show_window: bool) -> bool:
+    """Show decoded frames; return True only when the user presses Esc."""
     import cv2
 
     count = 0
     started = time.monotonic()
+    user_requested_stop = False
     try:
         for frame in frames:
             count += 1
             if show_window:
                 cv2.imshow("YH192 USB Camera - Esc to quit", frame)
                 if cv2.waitKey(1) & 0xFF == 27:
+                    user_requested_stop = True
                     break
             if count % 120 == 0:
                 elapsed = max(time.monotonic() - started, 0.001)
-                print(f"Receiving: {count / elapsed:.1f} fps", end="\r", flush=True)
+                print(f"Receiving: {count / elapsed:.1f} fps", end="\\r", flush=True)
     finally:
         if show_window:
             cv2.destroyAllWindows()
+    return user_requested_stop
 
 
-def run_virtual_camera(frames: Iterator, args: argparse.Namespace, config: StreamConfig, show_window: bool) -> None:
+def run_virtual_camera(frames: Iterator, args: argparse.Namespace, config: StreamConfig, show_window: bool) -> bool:
     try:
         import cv2
         import pyvirtualcam
@@ -140,6 +144,7 @@ def run_virtual_camera(frames: Iterator, args: argparse.Namespace, config: Strea
     height, width = first.shape[:2]
     output_fps = args.fps if args.fps is not None else (config.fps or 30.0)
     device_kwargs = {"device": args.device} if args.device else {}
+    user_requested_stop = False
     try:
         with pyvirtualcam.Camera(
             width=width,
@@ -159,12 +164,14 @@ def run_virtual_camera(frames: Iterator, args: argparse.Namespace, config: Strea
                 if show_window:
                     cv2.imshow("YH192 USB Camera - Esc to quit", frame)
                     if cv2.waitKey(1) & 0xFF == 27:
+                        user_requested_stop = True
                         break
                 if (index + 1) % 120 == 0:
-                    print(f"Virtual camera frames: {index + 1}", end="\r", flush=True)
+                    print(f"Virtual camera frames: {index + 1}", end="\\r", flush=True)
     finally:
         if show_window:
             cv2.destroyAllWindows()
+    return user_requested_stop
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -176,35 +183,53 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--backend", default="unitycapture", help="pyvirtualcam backend (Windows default: unitycapture)")
     parser.add_argument("--device", default=None, help="Optional exact virtual-camera device name")
     parser.add_argument("--fps", type=float, default=None, help="Override virtual-camera output frame rate")
-    return parser.parse_args(argv)
+    parser.add_argument("--reconnect-delay", type=float, default=2.0,
+                        help="Seconds to wait before reconnecting after USB/phone disconnect (default: 2)")
+    parser.add_argument("--no-reconnect", action="store_true",
+                        help="Exit instead of waiting for the phone to reconnect")
+    args = parser.parse_args(argv)
+    if args.reconnect_delay <= 0:
+        parser.error("--reconnect-delay must be greater than zero")
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    sock = None
-    stream = None
-    frames = None
-    try:
-        sock, stream, config = connect(args.host, args.port, args.connect_timeout)
-        frames = iter_decoded_frames(stream, config)
-        if args.mode == "preview":
-            run_preview(frames, show_window=True)
-        else:
-            run_virtual_camera(frames, args, config, show_window=(args.mode == "both"))
-        return 0
-    except KeyboardInterrupt:
-        print("\nStopped.")
-        return 0
-    except (OSError, EOFError, ProtocolError, ValueError, RuntimeError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 1
-    finally:
-        if frames is not None and hasattr(frames, "close"):
-            frames.close()
-        if sock is not None:
-            if stream is not None:
-                stream.close()
-            sock.close()
+    while True:
+        sock = None
+        stream = None
+        frames = None
+        try:
+            sock, stream, config = connect(args.host, args.port, args.connect_timeout)
+            frames = iter_decoded_frames(stream, config)
+            if args.mode == "preview":
+                user_requested_stop = run_preview(frames, show_window=True)
+            else:
+                user_requested_stop = run_virtual_camera(
+                    frames, args, config, show_window=(args.mode == "both")
+                )
+            if user_requested_stop:
+                return 0
+            if args.no_reconnect:
+                print("Phone disconnected. Receiver stopped.")
+                return 0
+            print(f"Phone disconnected. Reconnecting in {args.reconnect_delay:g}s...")
+        except KeyboardInterrupt:
+            print("\\nStopped.")
+            return 0
+        except (OSError, EOFError, ProtocolError, ValueError, RuntimeError) as exc:
+            print(f"Connection error: {exc}", file=sys.stderr)
+            if args.no_reconnect:
+                return 1
+            print(f"Retrying in {args.reconnect_delay:g}s...")
+        finally:
+            if frames is not None and hasattr(frames, "close"):
+                frames.close()
+            if sock is not None:
+                if stream is not None:
+                    stream.close()
+                sock.close()
+        time.sleep(args.reconnect_delay)
 
 
 if __name__ == "__main__":
