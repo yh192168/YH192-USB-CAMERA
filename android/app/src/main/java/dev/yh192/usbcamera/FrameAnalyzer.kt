@@ -16,6 +16,7 @@ class FrameAnalyzer(
     @Volatile private var encoderFailed = false
     private var activeWidth = 0
     private var activeHeight = 0
+    private var lastSubmittedTimestampNs = 0L
 
     @Synchronized
     override fun analyze(image: ImageProxy) {
@@ -25,10 +26,19 @@ class FrameAnalyzer(
                 encoder = null
                 activeWidth = 0
                 activeHeight = 0
+                lastSubmittedTimestampNs = 0L
                 encoderFailed = false
                 return
             }
             if (encoderFailed) return
+
+            val timestampNs = image.imageInfo.timestamp
+            val minimumFrameIntervalNs = 1_000_000_000L / fps
+            if (lastSubmittedTimestampNs != 0L &&
+                timestampNs - lastSubmittedTimestampNs < minimumFrameIntervalNs
+            ) {
+                return
+            }
 
             var active = encoder
             if (active == null || image.width != activeWidth || image.height != activeHeight) {
@@ -39,12 +49,14 @@ class FrameAnalyzer(
                 encoder = active
             }
             active.encode(image)
+            lastSubmittedTimestampNs = timestampNs
         } catch (error: Exception) {
             Log.e("YH192Camera", "H.264 frame processing failed", error)
             encoder?.close()
             encoder = null
             activeWidth = 0
             activeHeight = 0
+            lastSubmittedTimestampNs = 0L
             if (!encoderFailed) {
                 encoderFailed = true
                 onError(error.message ?: error.javaClass.simpleName)
@@ -60,6 +72,7 @@ class FrameAnalyzer(
         encoder = null
         activeWidth = 0
         activeHeight = 0
+        lastSubmittedTimestampNs = 0L
         encoderFailed = false
     }
 }
