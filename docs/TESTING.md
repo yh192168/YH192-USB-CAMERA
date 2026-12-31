@@ -1,16 +1,17 @@
 # Test checklist
 
-## Automated local tests
+## Automated tests and CI
 
-- [x] Python protocol tests pass (python -m pytest -q, 16 passed).
+- [x] Python protocol tests pass in GitHub Actions (16 tests).
 - [x] Python syntax compilation passes (python -m compileall -q receiver protocol tests).
-- [ ] GitHub Actions Python test workflow passes on the new repository.
-- [ ] GitHub Actions Android debug APK build succeeds.
+- [x] GitHub Actions Python test workflow passes.
+- [x] GitHub Actions Android debug APK build succeeds; artifact ID 18307818769.
+- [ ] Rebuild Android APK from the latest documentation/launcher-only commit (Android source is unchanged from the successful build).
 
 ## Android build and AQUOS sense10
 
-- [ ] Android Studio Gradle sync completes with JDK 17 / SDK 36.
-- [ ] Debug APK builds successfully.
+- [x] Android Gradle debug APK compiles in GitHub Actions with JDK 17 / SDK 36.
+- [ ] Install the debug APK on AQUOS sense10 and launch successfully.
 - [ ] Camera permission is requested and preview works.
 - [ ] Switching rear/front camera works.
 - [ ] Android logs report an AVC encoder, 1280x720 (or negotiated dimensions), and no repeated encoder errors.
