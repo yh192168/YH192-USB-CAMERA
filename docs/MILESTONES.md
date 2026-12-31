@@ -7,7 +7,7 @@
 | 3 | Windows receives and displays live frames | Python receiver + PyAV H.264 decoder + preview implemented | Python CI passes; real H.264 input and Windows preview pending |
 | 4 | OBS can use the phone feed | Python receiver can publish frames through pyvirtualcam | Pending Unity Capture and OBS capture test |
 | 5 | Feed is a Windows camera device for other apps | Unity Capture DirectShow backend configuration documented and supported by receiver | Pending device enumeration and camera-app compatibility test |
-| 6 | H.264 hardware encoding reduces transport cost and can improve CPU load/latency | Android MediaCodec AVC encoder, protocol v2, PyAV decode, bounded low-latency queue, SPS/PPS recovery, and 30fps input cap implemented | **Source implementation reached.** Real-device encoder selection, bitrate, CPU, latency, FPS, and thermal measurements pending |
+| 6 | H.264 hardware encoding reduces transport cost and can improve CPU load/latency | Android MediaCodec AVC encoder, protocol v2, PyAV decode, bounded low-latency queue, SPS/PPS recovery, 30fps input cap, and encoder acceleration diagnostics implemented | **Source implementation reached.** Real-device encoder selection, bitrate, CPU, latency, FPS, and thermal measurements pending |
 
 ## Current stage
 
