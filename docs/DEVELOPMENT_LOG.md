@@ -1,33 +1,37 @@
 # Development log
 
-## 2026-12-31 — Milestone 0.2: H.264 transport and receiver
+## 2026-12-31 — Milestone 0.2: H.264 transport, receiver, and Android build
 
 ### Implemented
 
 - Replaced Android JPEG software encoding with platform MediaCodec H.264 encoding from CameraX YUV_420_888 planes via getInputImage().
-- Prefer a hardware-accelerated AVC encoder when the device reports one that supports flexible YUV 4:2:0 input; request zero encoder latency and disable B-frames where supported.
+- Prefer a hardware-accelerated AVC encoder when the device reports one that supports flexible YUV 4:2:0 input; request low encoder latency and disable B-frames where supported.
 - Added protocol v2: H.264 codec ID, dimensions, nominal FPS, PTS, rotation, and key-frame/codec-config flags.
 - Kept protocol v1 JPEG parsing for backwards compatibility.
 - Added Android Annex-B normalization for common length-prefixed AVC NAL units.
-- Added Windows PyAV/FFmpeg decoding and kept preview/virtual-camera output shared for JPEG and H.264 sources.
+- Added Windows PyAV/FFmpeg decoding and shared preview/virtual-camera output paths for JPEG and H.264 sources.
 - Added bounded frame buffering and key-frame recovery after backpressure to prevent an invalid P-frame chain from being forwarded indefinitely.
+- Preserve stream format and cached SPS/PPS on stop, so a quick stop/start does not wait forever for a format callback that may not repeat.
 - Avoid encoding when the phone-side USB stream is stopped, reducing idle CPU use and heat.
-- Added Android build CI workflow (separate from Python tests).
+- Added a Windows PowerShell launcher for virtual-environment setup, dependency installation, ADB device selection, port forwarding, and receiver startup.
+- Added Android and Python GitHub Actions workflows.
 
-### Tests
+### Tests and build evidence
 
-- python -m pytest -q: 16 passed.
-- python -m compileall -q receiver protocol tests: passed.
-- H.264 decoding was not executed in this container because PyAV is not installed and package downloads are unavailable.
-- Android Gradle build was not run: Android SDK/Gradle are not installed in this environment.
-- AQUOS sense10, USB/ADB end-to-end, Windows virtual camera, and OBS hardware tests remain pending.
+- Python GitHub Actions: success, 16 tests passed (run [52914141519](https://github.com/yh192168/YH192-USB-CAMERA/actions/runs/52914141519)).
+- Android Gradle debug build: success on the H.264 implementation with stop/restart handling (run [52913942674](https://github.com/yh192168/YH192-USB-CAMERA/actions/runs/52913942674)).
+- Debug APK artifact: [yh192-usb-camera-debug-apk](https://github.com/yh192168/YH192-USB-CAMERA/actions/runs/52913942674); artifact ID 18307818769.
+- Python syntax compilation passed in local checks.
+- No real H.264 bitstream from the AQUOS sense10 has yet been captured and decoded. The H.264 decoder unit test uses a lightweight fake PyAV codec.
+- APK installation, camera permission/preview, ADB USB streaming, Unity Capture, OBS, and other Windows camera clients remain untested on physical hardware.
 
 ### Known risks
 
 - MediaCodec input plane layout is copied using the Image plane row/pixel strides. It must be checked on the AQUOS handset.
 - AVC encoders differ in how they package CSD and encoded NAL units. The sender converts common 4-byte length-prefixed output to Annex-B, but the actual device bitstream must be captured and validated.
 - When network/host backpressure fills the tiny queue, the sender waits for a new key frame. This deliberately trades occasional frame loss for bounded latency.
-- Unity Capture is a DirectShow virtual camera, not a custom Media Foundation camera driver.
+- Unity Capture is a DirectShow virtual camera, not a custom Media Foundation camera driver. Compatibility with each Windows camera client must be tested.
+- Performance claims are intentionally withheld until real measurements exist.
 
 ## 2026-12-31 — Milestone 0.1: initial prototype
 
@@ -39,10 +43,9 @@
 
 ## Next validation sequence
 
-1. Confirm GitHub Actions Android build succeeds.
-2. Install the APK on AQUOS sense10 and verify camera preview / camera switching.
-3. Verify the MediaCodec encoder name, dimensions, and sustained FPS using Android logs.
-4. Confirm protocol v2 handshake and valid Annex-B SPS/PPS + IDR delivery over adb forward.
-5. Confirm Windows PyAV decoding and preview.
-6. Confirm Unity Capture appears as a camera device in OBS and a second Windows application.
-7. Measure average and p95 latency, decoded FPS, USB bitrate, CPU use, and handset temperature; tune bitrate/key-frame interval based on measured results.
+1. Install the CI-built APK on AQUOS sense10 and verify camera preview / camera switching.
+2. Verify the MediaCodec encoder name, hardware/software status, dimensions, and sustained FPS using Android logs.
+3. Confirm protocol v2 handshake and valid Annex-B SPS/PPS + IDR delivery over adb forward.
+4. Confirm Windows PyAV decoding and preview.
+5. Confirm Unity Capture appears as a camera device in OBS and a second Windows camera application.
+6. Measure average and p95 latency, decoded FPS, USB bitrate, Windows Python CPU use, and handset temperature; tune bitrate/key-frame interval based on measured results.
