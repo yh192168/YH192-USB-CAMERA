@@ -77,11 +77,6 @@ class MainActivity : ComponentActivity() {
         val switchButton = Button(this).apply {
             text = "Switch camera"
             setOnClickListener {
-                if (frameServer.isRunning) {
-                    frameServer.stop()
-                    frameAnalyzer?.close()
-                    streamButton.text = "Start USB stream"
-                }
                 useFrontCamera = !useFrontCamera
                 startCamera()
             }
@@ -146,6 +141,11 @@ class MainActivity : ComponentActivity() {
                 provider.bindToLifecycle(this, selector, preview, analysis)
                 setStatus(if (useFrontCamera) "Front camera ready." else "Back camera ready.")
             } catch (error: Exception) {
+                if (frameServer.isRunning) {
+                    frameServer.stop()
+                    frameAnalyzer?.close()
+                    streamButton.text = "Start USB stream"
+                }
                 setStatus("Camera error: " + (error.message ?: error.javaClass.simpleName))
             }
         }, ContextCompat.getMainExecutor(this))
