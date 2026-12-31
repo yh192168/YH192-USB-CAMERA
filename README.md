@@ -39,8 +39,8 @@ CameraX YUV -> MediaCodec H.264 --USB/ADB--> Python TCP receiver -> PyAV/FFmpeg
 
 Open the android/ directory in Android Studio with JDK 17 and Android SDK 36. Sync Gradle, connect the phone, authorize USB debugging, run the app configuration, and grant camera permission. The app is currently foreground-only.
 
-The project uses Android Gradle Plugin 8.13.2, Kotlin 2.2.20, CameraX 1.6.2, compile SDK 36, and Gradle 8.13. GitHub Actions compiles the debug APK and publishes it as a workflow artifact. The latest verified H.264 build was run 52913942674:
-https://github.com/yh192168/YH192-USB-CAMERA/actions/runs/52913942674
+The project uses Android Gradle Plugin 8.13.2, Kotlin 2.2.20, CameraX 1.6.2, compile SDK 36, and Gradle 8.13. GitHub Actions compiles the debug APK and publishes it as a workflow artifact. Latest verified H.264 APK:
+https://github.com/yh192168/YH192-USB-CAMERA/actions/runs/52914141532
 
 ## Windows setup
 
@@ -48,13 +48,13 @@ The PowerShell launcher creates a virtual environment, installs dependencies, ch
 
 ~~~powershell
 # Default: virtual camera for OBS/other apps
-powershell -ExecutionPolicy Bypass -File .\scripts\run-windows.ps1
+powershell -ExecutionPolicy Bypass -File .scriptsun-windows.ps1
 
 # Preview window only
-powershell -ExecutionPolicy Bypass -File .\scripts\run-windows.ps1 -Mode preview
+powershell -ExecutionPolicy Bypass -File .scriptsun-windows.ps1 -Mode preview
 
 # Virtual camera plus local preview
-powershell -ExecutionPolicy Bypass -File .\scripts\run-windows.ps1 -Mode both
+powershell -ExecutionPolicy Bypass -File .scriptsun-windows.ps1 -Mode both
 ~~~
 
 Before running the launcher, open the Android app, grant camera permission, and tap **Start USB stream**. Connect with a data-capable USB cable and accept the USB debugging authorization prompt. Keep the receiver running while OBS or another app uses the virtual camera.
@@ -63,8 +63,8 @@ Manual setup is also supported:
 
 ~~~powershell
 py -3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r receiver\requirements.txt
+..venvScriptsActivate.ps1
+python -m pip install -r receiverequirements.txt
 adb devices
 adb forward tcp:8765 tcp:8765
 ~~~
@@ -72,9 +72,9 @@ adb forward tcp:8765 tcp:8765
 Then run one of:
 
 ~~~powershell
-python receiver\receiver.py --mode preview
-python receiver\receiver.py --mode virtual-camera --backend unitycapture
-python receiver\receiver.py --mode both --backend unitycapture
+python receivereceiver.py --mode preview
+python receivereceiver.py --mode virtual-camera --backend unitycapture
+python receivereceiver.py --mode both --backend unitycapture
 ~~~
 
 Select the Unity Capture device in OBS. Press Esc to exit preview mode, or Ctrl+C to stop the virtual-camera receiver.
@@ -84,7 +84,7 @@ Select the Unity Capture device in OBS. Press Esc to exit preview mode, or Ctrl+
 See protocol/PROTOCOL.md for the complete wire format. Run tests:
 
 ~~~powershell
-python -m pip install -r receiver\requirements-dev.txt
+python -m pip install -r receiverequirements-dev.txt
 python -m pytest -q
 python -m compileall -q receiver protocol tests
 ~~~
@@ -93,8 +93,9 @@ python -m compileall -q receiver protocol tests
 
 - [x] Python protocol/receiver tests pass in GitHub Actions (16 tests).
 - [x] Python syntax compilation.
-- [x] Android debug APK compiles in GitHub Actions; latest verified source includes the stop/restart fix.
+- [x] Android debug APK compiles in GitHub Actions; latest verified artifact includes the stop/restart fix.
 - [x] Level 6 source implementation: Android MediaCodec H.264 + protocol v2 + incremental PyAV decode + bounded key-frame recovery.
+- [ ] Verify the latest PowerShell launcher on Windows 11.
 - [ ] Install APK on AQUOS sense10 and verify camera preview and camera switching.
 - [ ] Validate AQUOS sense10 MediaCodec encoder selection and actual Annex-B bitstream.
 - [ ] Verify USB/ADB live transfer and Windows preview.
