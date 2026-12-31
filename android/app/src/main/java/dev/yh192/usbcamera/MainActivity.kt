@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity() {
                     onError = { message ->
                         runOnUiThread {
                             frameServer.stop()
+                            frameAnalyzer?.close()
                             streamButton.text = "Start USB stream"
                             setStatus("Encoder stopped: " + message)
                         }
