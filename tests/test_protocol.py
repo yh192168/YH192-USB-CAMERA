@@ -204,3 +204,79 @@ def test_h264_receiver_early_close_does_not_flush_in_finally(monkeypatch):
     assert next(frames) == "live-frame"
     frames.close()
     assert fake.was_closed
+
+
+def test_v2_frame_rejects_unknown_flags():
+    unknown_flag = 0x8000
+    with pytest.raises(ProtocolError, match="unsupported flag"):
+        read_frame(
+            BytesIO(struct.pack(">IQHH", 1, 1, 0, unknown_flag) + b"x"),
+            VERSION_H264,
+        )
+
+
+def test_v2_encoder_rejects_unknown_flags():
+    with pytest.raises(ValueError, match="unsupported flag"):
+        encode_frame(FramePacket(payload=b"x", flags=0x8000), VERSION_H264)
+
+
+def test_v2_encoder_rejects_timestamp_overflow():
+    with pytest.raises(ValueError, match="uint64"):
+        encode_frame(FramePacket(payload=b"x", pts_us=0x1_0000_0000_0000_0000), VERSION_H264)
+
+
+def test_h264_receiver_flushes_on_clean_eof(monkeypatch):
+    import receiver.receiver as receiver_module
+
+    class FakeDecoder:
+        def __init__(self):
+            self.was_flushed = False
+            self.was_closed = False
+
+        def feed(self, payload):
+            return iter(())
+
+        def flush(self):
+            self.was_flushed = True
+            return iter(("last-frame",))
+
+        def close(self):
+            self.was_closed = True
+
+    fake = FakeDecoder()
+    monkeypatch.setattr(receiver_module, "H264Decoder", lambda: fake)
+    monkeypatch.setattr(receiver_module, "apply_rotation", lambda frame, rotation: (frame, rotation))
+
+    stream = BytesIO(encode_frame(FramePacket(payload=b"encoded"), VERSION_H264))
+    config = StreamConfig(version=VERSION_H264, codec="h264", width=1280, height=720, fps=30)
+    assert list(receiver_module.iter_decoded_frames(stream, config)) == [("last-frame", 0)]
+    assert fake.was_flushed
+    assert fake.was_closed
+
+
+def test_h264_receiver_early_close_does_not_flush_in_finally(monkeypatch):
+    import receiver.receiver as receiver_module
+
+    class FakeDecoder:
+        def __init__(self):
+            self.was_closed = False
+
+        def feed(self, payload):
+            yield "live-frame"
+
+        def flush(self):
+            raise AssertionError("flush must not yield from generator teardown")
+
+        def close(self):
+            self.was_closed = True
+
+    fake = FakeDecoder()
+    monkeypatch.setattr(receiver_module, "H264Decoder", lambda: fake)
+    monkeypatch.setattr(receiver_module, "apply_rotation", lambda frame, rotation: frame)
+
+    stream = BytesIO(encode_frame(FramePacket(payload=b"encoded"), VERSION_H264))
+    config = StreamConfig(version=VERSION_H264, codec="h264", width=1280, height=720, fps=30)
+    frames = receiver_module.iter_decoded_frames(stream, config)
+    assert next(frames) == "live-frame"
+    frames.close()
+    assert fake.was_closed
