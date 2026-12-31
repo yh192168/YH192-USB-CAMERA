@@ -29,7 +29,10 @@ class FrameServer(private val onStatus: (String) -> Unit) {
         val ptsUs: Long,
         val rotation: Int,
         val flags: Int
-    )
+    ) {
+        val isCodecConfig: Boolean get() = flags and FLAG_CODEC_CONFIG != 0
+        val isKeyFrame: Boolean get() = flags and FLAG_KEY_FRAME != 0
+    }
 
     private val latestFrames = ArrayBlockingQueue<EncodedPacket>(MAX_QUEUED_FRAMES)
     @Volatile private var running = false
@@ -44,10 +47,7 @@ class FrameServer(private val onStatus: (String) -> Unit) {
 
     val isRunning: Boolean get() = running
 
-    /**
-     * Called once for each newly created encoder, even if the dimensions did
-     * not change. Always discard old SPS/PPS so they cannot prefix a new stream.
-     */
+    /** Called once for every new encoder, even when the dimensions are unchanged. */
     @Synchronized
     fun setStreamFormat(width: Int, height: Int, fps: Int) {
         require(width > 0 && height > 0 && width % 2 == 0 && height % 2 == 0)
@@ -64,25 +64,34 @@ class FrameServer(private val onStatus: (String) -> Unit) {
         if (payload.isEmpty() || !running) return
         val packet = EncodedPacket(payload, ptsUs, rotation, flags)
 
-        if (flags and FLAG_CODEC_CONFIG != 0) {
+        if (packet.isCodecConfig) {
+            // Always cache the latest encoder configuration for clients that
+            // connect after the first output-format callback.
             val previous = codecConfig
             codecConfig = if (previous == null) {
                 packet
             } else {
                 EncodedPacket(previous.payload + payload, ptsUs, rotation, flags)
             }
-            // Keep the packet in order for an already-connected client. A new
-            // client also receives the cached configuration in its preamble.
+
+            // A client may have connected before SPS/PPS became available. Keep
+            // CSD in the live queue even while waiting for the first IDR frame.
             if (!latestFrames.offer(packet)) {
                 latestFrames.clear()
                 waitingForSyncFrame = true
+                latestFrames.offer(packet)
             }
-            if (flags and FLAG_KEY_FRAME == 0) return
+            if (!packet.isKeyFrame) return
         }
 
         if (waitingForSyncFrame) {
-            if (flags and FLAG_KEY_FRAME == 0) return
+            if (!packet.isKeyFrame) return
+
+            // Preserve any just-arrived SPS/PPS packets; only discard dependent
+            // non-key frames. The decoder must see CSD before the first IDR.
+            val pendingConfig = latestFrames.toList().filter { it.isCodecConfig }
             latestFrames.clear()
+            pendingConfig.forEach { latestFrames.offer(it) }
             latestFrames.offer(packet)
             waitingForSyncFrame = false
             return
@@ -92,7 +101,8 @@ class FrameServer(private val onStatus: (String) -> Unit) {
             // Never forward a broken prediction chain after dropping a P-frame.
             latestFrames.clear()
             waitingForSyncFrame = true
-            if (flags and FLAG_KEY_FRAME != 0) {
+            if (packet.isKeyFrame) {
+                codecConfig?.let { latestFrames.offer(it) }
                 latestFrames.offer(packet)
                 waitingForSyncFrame = false
             }
@@ -137,6 +147,9 @@ class FrameServer(private val onStatus: (String) -> Unit) {
         onStatus("USB stream stopped.")
     }
 
+    private fun isActiveSession(thread: Thread): Boolean =
+        running && worker === thread
+
     private fun serve() {
         val thisWorker = Thread.currentThread()
         var localServer: ServerSocket? = null
@@ -147,23 +160,23 @@ class FrameServer(private val onStatus: (String) -> Unit) {
             server.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT))
 
             // stop() may have been called while bind() was in progress.
-            if (!running || worker !== thisWorker) {
+            if (!isActiveSession(thisWorker)) {
                 server.close()
                 return
             }
             serverSocket = server
             onStatus("Waiting for Windows. Run: adb forward tcp:" + PORT + " tcp:" + PORT)
 
-            while (running && worker === thisWorker) {
+            while (isActiveSession(thisWorker)) {
                 val client = server.accept()
                 clientSocket = client
                 client.tcpNoDelay = true
                 latestFrames.clear()
                 waitingForSyncFrame = true
                 try {
-                    sendFrames(client)
+                    sendFrames(client, thisWorker)
                 } catch (error: IOException) {
-                    if (running && worker === thisWorker) {
+                    if (isActiveSession(thisWorker)) {
                         Log.i("YH192Camera", "Receiver disconnected", error)
                     }
                 } finally {
@@ -171,13 +184,13 @@ class FrameServer(private val onStatus: (String) -> Unit) {
                     if (clientSocket === client) clientSocket = null
                     latestFrames.clear()
                     waitingForSyncFrame = true
-                    if (running && worker === thisWorker) {
+                    if (isActiveSession(thisWorker)) {
                         onStatus("PC disconnected. Waiting for Windows.")
                     }
                 }
             }
         } catch (error: IOException) {
-            if (running && worker === thisWorker) {
+            if (isActiveSession(thisWorker)) {
                 onStatus("USB server error: " + error.message)
             }
         } finally {
@@ -193,20 +206,20 @@ class FrameServer(private val onStatus: (String) -> Unit) {
     }
 
     @Throws(IOException::class)
-    private fun sendFrames(client: Socket) {
+    private fun sendFrames(client: Socket, session: Thread) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (running && (streamWidth == 0 || streamHeight == 0)) {
+        while (isActiveSession(session) && (streamWidth == 0 || streamHeight == 0)) {
             if (System.nanoTime() >= deadline) {
                 throw IOException("Camera format was not initialized")
             }
             try {
                 Thread.sleep(50)
             } catch (_: InterruptedException) {
-                if (!running) return
+                if (!isActiveSession(session)) return
                 Thread.currentThread().interrupt()
             }
         }
-        if (!running) return
+        if (!isActiveSession(session)) return
 
         val width = streamWidth
         val height = streamHeight
@@ -224,11 +237,11 @@ class FrameServer(private val onStatus: (String) -> Unit) {
         output.flush()
         onStatus("Windows connected. Streaming H.264.")
 
-        while (running && !client.isClosed) {
+        while (isActiveSession(session) && !client.isClosed) {
             val packet = try {
                 latestFrames.poll(500, TimeUnit.MILLISECONDS)
             } catch (_: InterruptedException) {
-                if (!running) return
+                if (!isActiveSession(session)) return
                 continue
             } ?: continue
             writePacket(output, packet)
