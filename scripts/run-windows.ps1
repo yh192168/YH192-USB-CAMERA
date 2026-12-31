@@ -23,21 +23,21 @@ function Require-Command([string]$Name) {
 Require-Command "adb"
 Require-Command "py"
 
-$deviceRows = @(
+$authorized = @(
     & adb devices |
         Select-String -Pattern '^\S+\s+device$' |
-        ForEach-Object { $_.Line -split '\s+' }
+        ForEach-Object { ($_.Line -split '\s+')[0] }
 )
 if ($DeviceSerial) {
-    $deviceRows = @($deviceRows | Where-Object { $_[0] -eq $DeviceSerial })
+    $authorized = @($authorized | Where-Object { $_ -eq $DeviceSerial })
 }
-if ($deviceRows.Count -eq 0) {
+if ($authorized.Count -eq 0) {
     throw "No authorized Android device matched. Connect the phone with a data USB cable, enable USB debugging, and accept the authorization prompt."
 }
-if ($deviceRows.Count -gt 1) {
+if ($authorized.Count -gt 1) {
     throw "Multiple authorized devices detected. Re-run with -DeviceSerial <serial>. Use 'adb devices' to list serials."
 }
-$DeviceSerial = $deviceRows[0][0]
+$DeviceSerial = $authorized[0]
 
 $Python = Join-Path $RepoRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $Python)) {
