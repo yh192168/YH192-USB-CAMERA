@@ -126,7 +126,14 @@ class MainActivity : ComponentActivity() {
                     onPacket = { payload, ptsUs, rotation, flags ->
                         frameServer.publish(payload, ptsUs, rotation, flags)
                     },
-                    isStreaming = { frameServer.isRunning }
+                    isStreaming = { frameServer.isRunning },
+                    onError = { message ->
+                        runOnUiThread {
+                            frameServer.stop()
+                            streamButton.text = "Start USB stream"
+                            setStatus("Encoder stopped: " + message)
+                        }
+                    }
                 )
                 analysis.setAnalyzer(cameraExecutor, frameAnalyzer!!)
 
