@@ -1,65 +1,93 @@
 # YH192 USB Camera
 
-An Android camera for Windows 11 over USB/ADB. The Android app uses CameraX to capture YUV frames and Android MediaCodec to encode H.264. Windows receives the stream with Python, decodes it with PyAV/FFmpeg, and can publish frames through pyvirtualcam + Unity Capture for OBS and other camera applications.
+A USB-connected Android camera for Windows 11. The Android client captures CameraX YUV frames and encodes H.264 using Android `MediaCodec`. The encoded stream is carried over a loopback TCP socket exposed to Windows through Android Debug Bridge (ADB) USB port forwarding. A Python receiver decodes the stream with PyAV/FFmpeg and can show a preview or publish it through a Windows virtual camera.
 
-> Status: H.264 source implementation is in progress. Python protocol tests pass. The Android APK, AQUOS sense10 encoder behavior, USB end-to-end path, Unity Capture, and OBS still require real-device validation.
+> **Status: Level 6 source implementation reached; end-to-end hardware validation pending.** Protocol v2, the Android `MediaCodec` encoder path, the Python receiver, and virtual-camera output integration are implemented. Python tests pass. APK compilation, AQUOS sense10 encoder behavior, ADB transfer, Unity Capture/OBS, and actual performance measurements still require testing on target devices.
 
 ## Architecture
 
 ```text
-AQUOS sense10                         Windows 11
-CameraX YUV -> MediaCodec H.264 --USB/ADB--> Python receiver -> PyAV decode
-                                             |-> preview
-                                             `-> pyvirtualcam -> Unity Capture -> OBS/apps
+AQUOS sense10                                Windows 11
+CameraX YUV -> MediaCodec H.264 --USB/ADB--> Python TCP receiver -> PyAV/FFmpeg
+                                                              |
+                                         +--------------------+------------------+
+                                         |                                       |
+                                      Preview                            pyvirtualcam
+                                                                                  |
+                                                                            Unity Capture
+                                                                                  |
+                                                                           OBS / apps
 ```
+
+## Design
+
+- **CameraX:** native Android capture pipeline with front/rear camera switching.
+- **MediaCodec H.264:** prefers a hardware-accelerated AVC encoder when the phone reports one supporting flexible YUV 4:2:0 input. Requests low encoder latency and disables B-frames where supported.
+- **Protocol v2:** codec, dimensions, frame rate, PTS timestamps, rotation, key-frame and codec-configuration flags. Protocol v1 JPEG remains supported.
+- **ADB port forwarding:** no custom USB driver is needed for the initial USB transport.
+- **Bounded sender queue:** limits latency; after a dropped inter-frame packet, resumes at the next key frame.
+- **Virtual camera:** `pyvirtualcam` + Unity Capture exposes a DirectShow camera to OBS and other compatible desktop apps. This is not a custom Media Foundation camera driver.
 
 ## Requirements
 
-- Android 8+ phone with CameraX-compatible camera and H.264 MediaCodec encoder.
+- Android 8.0 / API 26 or later, a data-capable USB cable, USB debugging enabled and authorized.
 - Windows 11 x64, Python 3.10+, Android SDK Platform-Tools (`adb`).
-- For virtual camera: Unity Capture driver and Python package `pyvirtualcam`.
+- For virtual-camera mode, install the Unity Capture driver separately.
+- PyAV/FFmpeg, OpenCV, NumPy and pyvirtualcam are installed through `receiver/requirements.txt`.
 
-## Build Android app
+## Android build
 
-Open `android/` in Android Studio with JDK 17 and Android SDK 36. Build/run the `app` configuration and grant camera permission. The app currently runs in the foreground.
+Open the `android/` directory in Android Studio with JDK 17 and Android SDK 36. Sync Gradle, connect the phone, authorize USB debugging, run the `app` configuration, and grant camera permission. The app is currently foreground-only.
 
-## Run Windows receiver
+The project uses Android Gradle Plugin 8.13.2, Kotlin 2.2.20, CameraX 1.6.2, compile SDK 36, and Gradle 8.13. The Android GitHub Actions workflow provisions Gradle directly.
+
+## Windows setup
+
+From PowerShell in the repository root:
 
 ```powershell
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r receiver\requirements.txt
 adb devices
 adb forward tcp:8765 tcp:8765
 ```
 
-Tap **Start USB stream** on the phone, then run one of:
+Open the Android app, tap **Start USB stream**, then run:
 
 ```powershell
+# Preview
 python receiver\receiver.py --mode preview
+
+# Windows virtual camera
 python receiver\receiver.py --mode virtual-camera --backend unitycapture
+
+# Preview and virtual camera together
 python receiver\receiver.py --mode both --backend unitycapture
 ```
 
-Install the Unity Capture driver separately before virtual-camera mode. Keep the Python receiver running while another application uses the virtual camera.
+Select the Unity Capture device in OBS or another compatible camera application. Keep the Python receiver running while the virtual camera is in use. Press Esc to exit preview mode.
 
 ## Protocol and tests
 
-Protocol v2 carries H.264 Annex-B packets with timestamps, orientation, and key-frame/configuration flags. Protocol v1 JPEG input remains supported. See `protocol/PROTOCOL.md`.
+See [protocol/PROTOCOL.md](protocol/PROTOCOL.md) for the complete wire format. Run tests:
 
 ```powershell
-pip install -r receiver\requirements-dev.txt
+python -m pip install -r receiver\requirements-dev.txt
 python -m pytest -q
+python -m compileall -q receiver protocol tests
 ```
 
-## Current validation status
+## Validation status
 
-- [x] Python protocol and receiver tests.
+- [x] Python protocol/receiver tests (16 passed locally).
 - [x] Python syntax compilation.
-- [ ] Android debug APK build.
-- [ ] AQUOS sense10 MediaCodec bitstream validation.
-- [ ] ADB/USB live preview.
-- [ ] Unity Capture and OBS camera selection.
-- [ ] Measured FPS, bitrate, CPU, latency, and thermal behavior.
+- [x] Level 6 implementation source: Android MediaCodec H.264 + protocol v2 + incremental PyAV decode + bounded key-frame recovery.
+- [ ] Android debug APK build and install.
+- [ ] AQUOS sense10 H.264 encoder/bitstream validation.
+- [ ] USB/ADB live transfer and Windows preview.
+- [ ] Unity Capture device and OBS selection.
+- [ ] Measured FPS, bitrate, CPU use, p95 latency and phone thermal behavior.
 
-See `docs/DEVELOPMENT_LOG.md` and `docs/TESTING.md` for detailed status. The local environment used to prepare this version could not run Windows, Android Studio, or the physical phone, so those items are not claimed as verified.
+The development environment used to prepare this version has no Android SDK/Gradle, Windows runtime, or physical AQUOS device. Therefore, no APK-build, real-device or measured-performance result is claimed. See [docs/MILESTONES.md](docs/MILESTONES.md), [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md), and [docs/TESTING.md](docs/TESTING.md).
