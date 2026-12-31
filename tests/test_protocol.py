@@ -228,3 +228,48 @@ def test_receiver_custom_reconnect_delay():
 
     args = parse_args(["--reconnect-delay", "0.5"])
     assert args.reconnect_delay == 0.5
+
+
+def test_h264_decoder_rejects_feed_after_flush(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from receiver.h264 import H264Decoder
+
+    class FakeCodec:
+        def parse(self, data):
+            return []
+
+        def decode(self, packet):
+            return []
+
+    fake_av = SimpleNamespace(CodecContext=SimpleNamespace(create=lambda name, mode: FakeCodec()))
+    monkeypatch.setitem(sys.modules, "av", fake_av)
+    decoder = H264Decoder()
+    list(decoder.flush())
+    with pytest.raises(RuntimeError, match="closed"):
+        list(decoder.feed(b"late-data"))
+
+
+def test_h264_decoder_flushes_delayed_frames(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from receiver.h264 import H264Decoder
+
+    class FakeFrame:
+        def to_ndarray(self, format):
+            return "delayed-" + format
+
+    class FakeCodec:
+        def parse(self, data):
+            return []
+
+        def decode(self, packet):
+            return [FakeFrame()] if packet is None else []
+
+    fake_av = SimpleNamespace(CodecContext=SimpleNamespace(create=lambda name, mode: FakeCodec()))
+    monkeypatch.setitem(sys.modules, "av", fake_av)
+    decoder = H264Decoder()
+    assert list(decoder.flush()) == ["delayed-bgr24"]
+    assert list(decoder.flush()) == []
