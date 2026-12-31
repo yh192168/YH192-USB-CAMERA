@@ -40,37 +40,46 @@ class FrameServer(private val onStatus: (String) -> Unit) {
     @Volatile private var waitingForSyncFrame = true
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var clientSocket: Socket? = null
-    private var worker: Thread? = null
+    @Volatile private var worker: Thread? = null
 
     val isRunning: Boolean get() = running
 
+    /**
+     * Called once for each newly created encoder, even if the dimensions did
+     * not change. Always discard old SPS/PPS so they cannot prefix a new stream.
+     */
     @Synchronized
     fun setStreamFormat(width: Int, height: Int, fps: Int) {
-        if (streamWidth != width || streamHeight != height || streamFps != fps) {
-            codecConfig = null
-            latestFrames.clear()
-        }
+        require(width > 0 && height > 0 && width % 2 == 0 && height % 2 == 0)
+        require(fps in 1..60)
+        codecConfig = null
+        latestFrames.clear()
+        waitingForSyncFrame = true
         streamWidth = width
         streamHeight = height
         streamFps = fps
     }
 
     fun publish(payload: ByteArray, ptsUs: Long, rotation: Int, flags: Int) {
-        if (payload.isEmpty()) return
+        if (payload.isEmpty() || !running) return
         val packet = EncodedPacket(payload, ptsUs, rotation, flags)
+
         if (flags and FLAG_CODEC_CONFIG != 0) {
             val previous = codecConfig
-            codecConfig = if (previous == null) packet else EncodedPacket(
-                previous.payload + payload, ptsUs, rotation, flags
-            )
-            // If a client is already connected, forward updated SPS/PPS now.
-            if (running && !latestFrames.offer(packet)) {
+            codecConfig = if (previous == null) {
+                packet
+            } else {
+                EncodedPacket(previous.payload + payload, ptsUs, rotation, flags)
+            }
+            // Keep the packet in order for an already-connected client. A new
+            // client also receives the cached configuration in its preamble.
+            if (!latestFrames.offer(packet)) {
                 latestFrames.clear()
                 waitingForSyncFrame = true
             }
             if (flags and FLAG_KEY_FRAME == 0) return
         }
-        if (!running) return
+
         if (waitingForSyncFrame) {
             if (flags and FLAG_KEY_FRAME == 0) return
             latestFrames.clear()
@@ -78,6 +87,7 @@ class FrameServer(private val onStatus: (String) -> Unit) {
             waitingForSyncFrame = false
             return
         }
+
         if (!latestFrames.offer(packet)) {
             // Never forward a broken prediction chain after dropping a P-frame.
             latestFrames.clear()
@@ -95,37 +105,56 @@ class FrameServer(private val onStatus: (String) -> Unit) {
         running = true
         waitingForSyncFrame = true
         latestFrames.clear()
-        worker = Thread({ serve() }, "YH192-TCP-Server").apply {
+        val thread = Thread({ serve() }, "YH192-TCP-Server").apply {
             isDaemon = true
-            start()
         }
+        worker = thread
+        thread.start()
         onStatus("USB stream server starting on 127.0.0.1:" + PORT)
     }
 
     @Synchronized
     fun stop() {
-        if (!running) return
+        val stoppingWorker = worker
         running = false
         latestFrames.clear()
         waitingForSyncFrame = true
-        // Keep the last encoder format and SPS/PPS. A quick stop/start can reuse
-        // the active encoder; clearing these fields would leave the listener
-        // waiting forever for a format callback that will not happen again.
+        codecConfig = null
+        streamWidth = 0
+        streamHeight = 0
         try { clientSocket?.close() } catch (_: IOException) {}
         try { serverSocket?.close() } catch (_: IOException) {}
-        worker?.interrupt()
+        stoppingWorker?.interrupt()
+
+        if (stoppingWorker != null && stoppingWorker !== Thread.currentThread()) {
+            try {
+                stoppingWorker.join(400)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+        if (worker === stoppingWorker) worker = null
         onStatus("USB stream stopped.")
     }
 
     private fun serve() {
+        val thisWorker = Thread.currentThread()
+        var localServer: ServerSocket? = null
         try {
             val server = ServerSocket()
+            localServer = server
             server.reuseAddress = true
             server.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT))
+
+            // stop() may have been called while bind() was in progress.
+            if (!running || worker !== thisWorker) {
+                server.close()
+                return
+            }
             serverSocket = server
             onStatus("Waiting for Windows. Run: adb forward tcp:" + PORT + " tcp:" + PORT)
 
-            while (running) {
+            while (running && worker === thisWorker) {
                 val client = server.accept()
                 clientSocket = client
                 client.tcpNoDelay = true
@@ -134,23 +163,32 @@ class FrameServer(private val onStatus: (String) -> Unit) {
                 try {
                     sendFrames(client)
                 } catch (error: IOException) {
-                    if (running) Log.i("YH192Camera", "Receiver disconnected", error)
+                    if (running && worker === thisWorker) {
+                        Log.i("YH192Camera", "Receiver disconnected", error)
+                    }
                 } finally {
                     try { client.close() } catch (_: IOException) {}
-                    clientSocket = null
+                    if (clientSocket === client) clientSocket = null
                     latestFrames.clear()
                     waitingForSyncFrame = true
-                    if (running) onStatus("PC disconnected. Waiting for Windows.")
+                    if (running && worker === thisWorker) {
+                        onStatus("PC disconnected. Waiting for Windows.")
+                    }
                 }
             }
         } catch (error: IOException) {
-            if (running) onStatus("USB server error: " + error.message)
+            if (running && worker === thisWorker) {
+                onStatus("USB server error: " + error.message)
+            }
         } finally {
-            running = false
-            try { clientSocket?.close() } catch (_: IOException) {}
-            try { serverSocket?.close() } catch (_: IOException) {}
-            clientSocket = null
-            serverSocket = null
+            try { localServer?.close() } catch (_: IOException) {}
+            if (serverSocket === localServer) serverSocket = null
+            if (worker === thisWorker) {
+                running = false
+                try { clientSocket?.close() } catch (_: IOException) {}
+                clientSocket = null
+                worker = null
+            }
         }
     }
 
@@ -158,7 +196,9 @@ class FrameServer(private val onStatus: (String) -> Unit) {
     private fun sendFrames(client: Socket) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
         while (running && (streamWidth == 0 || streamHeight == 0)) {
-            if (System.nanoTime() >= deadline) throw IOException("Camera format was not initialized")
+            if (System.nanoTime() >= deadline) {
+                throw IOException("Camera format was not initialized")
+            }
             try {
                 Thread.sleep(50)
             } catch (_: InterruptedException) {
@@ -168,14 +208,17 @@ class FrameServer(private val onStatus: (String) -> Unit) {
         }
         if (!running) return
 
+        val width = streamWidth
+        val height = streamHeight
+        val fps = streamFps
         val output = BufferedOutputStream(client.getOutputStream(), 128 * 1024)
         output.write(MAGIC)
         output.write(ByteBuffer.allocate(9).order(ByteOrder.BIG_ENDIAN)
             .putShort(VERSION.toShort())
             .put(CODEC_H264.toByte())
-            .putShort(streamWidth.toShort())
-            .putShort(streamHeight.toShort())
-            .putShort(streamFps.toShort())
+            .putShort(width.toShort())
+            .putShort(height.toShort())
+            .putShort(fps.toShort())
             .array())
         codecConfig?.let { writePacket(output, it) }
         output.flush()
